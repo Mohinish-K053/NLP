@@ -392,35 +392,55 @@ The example resolves financial and geographical meanings of bank using context o
 
 ### Aim
 
-Identify agent, patient and instrument using dependency parsing.
+Identify the agent, patient and instrument in a sentence using actual dependency parsing, and display the dependency relationships between words.
 
 ### Theory
 
-Dependency parsing identifies grammatical relationships between words. An agent performs an action, a patient is affected by it and an instrument is used to perform it. In The chef cut the bread with a knife, chef is the agent, bread is the patient and knife is the instrument. The program maps nominal subjects (nsubj), direct objects (dobj or obj) and objects of with (pobj) to these roles in simple active sentences. These mappings are heuristics, not universal semantic rules.
+Dependency parsing finds grammatical relationships between words in a sentence. Each token has a dependency label and a head (the word it depends on). The main verb is usually the ROOT of the dependency tree. spaCy's trained English parser predicts these relationships automatically.
+
+| Dependency | Meaning | Example role |
+|---|---|---|
+| `ROOT` | Main verb | cut |
+| `nsubj` | Nominal subject | Agent in active voice |
+| `dobj` / `obj` | Direct object | Patient |
+| `prep` | Prepositional modifier | with |
+| `pobj` | Object of a preposition | Instrument after with |
+| `nsubjpass` | Passive subject | Patient in passive voice |
+| `agent` | Passive by-phrase | Introduces the agent |
+
+In “The chef cut the bread with a knife”, chef performs the action, bread receives the action and knife is the instrument. The program uses `token.dep_`, `token.head` and `token.children` to inspect the predicted dependency tree. It also displays the tree using spaCy's displaCy visualizer. Semantic roles are inferred with simple grammatical rules; dependency labels alone do not always determine semantic roles.
 
 ### Algorithm
 
-1. Load the English spaCy pipeline.
-2. Parse a simple active-voice sentence.
-3. Inspect the dependency label of each token.
-4. Map subject to agent and direct object to patient.
-5. Map the object of with to a candidate instrument.
-6. Print the identified roles.
+1. Load spaCy's trained English model containing the dependency parser.
+2. Parse the input sentence and locate the ROOT verb.
+3. Print each token, its dependency label and its head word.
+4. Examine the children of the ROOT verb.
+5. Identify active subjects as agents and direct objects as patients.
+6. For passive sentences, identify passive subjects as patients and the object of the by-phrase as the agent.
+7. Identify the object of a verb-attached with-phrase as a candidate instrument.
+8. Print the roles and visualize the dependency tree.
 
 ### Pseudocode
 
 ```text
-LOAD dependency parser
+LOAD trained English dependency parser
 PARSE sentence
-FOR each token
-    IF dependency is nsubj: PRINT Agent
-    ELSE IF dependency is dobj or obj: PRINT Patient
-    ELSE IF dependency is pobj and head is with: PRINT Instrument
+FIND ROOT verb
+FOR each token in sentence
+    PRINT token, dependency label, head
+FOR each child of ROOT
+    IF dependency is nsubj: SET agent
+    ELSE IF dependency is dobj, obj or nsubjpass: SET patient
+    ELSE IF dependency is agent: FIND object of by-phrase
+    ELSE IF dependency is prep and word is with: FIND instrument
+PRINT agent, patient, instrument
+DISPLAY dependency tree
 ```
 
 ### Python code
 
-**Cell 1 — Install dependencies**
+**Cell 1 — Install dependencies (run once)**
 
 ```python
 %pip install -q spacy
@@ -432,30 +452,73 @@ subprocess.check_call([sys.executable, "-m", "spacy", "download", "en_core_web_s
 
 ```python
 import spacy
-nlp = spacy.load('en_core_web_sm')
-doc = nlp('The chef cut the bread with a knife.')
+from spacy import displacy
+
+nlp = spacy.load("en_core_web_sm")
+sentence = "The chef cut the bread with a knife."
+doc = nlp(sentence)
+
+# Display actual dependency relationships
+print(f"{'Word':<12} {'Dependency':<15} Head")
 for token in doc:
-    if token.dep_ == 'nsubj':
-        print('Agent:', token.text)
-    elif token.dep_ in ('dobj', 'obj'):
-        print('Patient:', token.text)
-    elif token.dep_ == 'pobj' and token.head.text.lower() == 'with':
-        print('Instrument:', token.text)
+    print(f"{token.text:<12} {token.dep_:<15} {token.head.text}")
+
+# Find the root verb and extract roles from its children
+root = next(token for token in doc if token.dep_ == "ROOT")
+agent = patient = instrument = "Not found"
+
+for child in root.children:
+    if child.dep_ == "nsubj":
+        agent = child.text
+    elif child.dep_ in ("dobj", "obj", "nsubjpass"):
+        patient = child.text
+    elif child.dep_ == "agent" or (
+        child.dep_ == "prep" and child.lower_ == "by"
+    ):
+        for obj in child.children:
+            if obj.dep_ == "pobj":
+                agent = obj.text
+    elif child.dep_ == "prep" and child.lower_ == "with":
+        for obj in child.children:
+            if obj.dep_ == "pobj":
+                instrument = obj.text
+
+print("\nSemantic Roles:")
+print("Agent:", agent)
+print("Patient:", patient)
+print("Instrument:", instrument)
+
+# Visualize the dependency tree in Colab or Jupyter
+displacy.render(doc, style="dep", jupyter=True)
 ```
 
 ### Expected output
 
 ```text
+Word         Dependency      Head
+The          det             chef
+chef         nsubj           cut
+cut          ROOT            cut
+the          det             bread
+bread        dobj            cut
+with         prep            cut
+a            det             knife
+knife        pobj            with
+.            punct           cut
+
+Semantic Roles:
 Agent: chef
 Patient: bread
 Instrument: knife
 ```
 
-External model or dataset required; full execution was not verified.
+A graphical dependency tree is also displayed below the output. Dependency predictions can vary with model version. Try the passive sentence `The bread was cut by the chef with a knife.` to explore passive voice.
+
+The code has been syntax checked and the role extraction logic tested using explicitly annotated dependency trees. The trained model download and end-to-end visualization could not be verified in this environment.
 
 ### Conclusion
 
-The program illustrates semantic role extraction from grammatical dependencies. Passive sentences and non-instrumental uses of with require additional rules.
+The experiment demonstrates actual dependency parsing by identifying word-to-head relationships, displaying a dependency tree and extracting semantic roles from grammatical dependencies. The rules are suitable for simple active and passive sentences, but a with-phrase may express accompaniment rather than an instrument in other contexts.
 
 ---
 
